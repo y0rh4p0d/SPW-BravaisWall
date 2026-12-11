@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -36,6 +37,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xuncorp.spw.workshop.api.PlaybackExtensionPoint.MediaItem
@@ -54,6 +56,7 @@ internal fun AlbumSeamPanel(
     album: WallItem.AlbumGroup,
     controller: BravaisController,
     darkTheme: Boolean,
+    bottomInset: Dp = 0.dp,
     modifier: Modifier = Modifier
 ) {
     val panelBg = if (darkTheme) Color(0xF5181715) else Color(0xF5F7F4EE)
@@ -66,15 +69,7 @@ internal fun AlbumSeamPanel(
     val hoverRow = if (darkTheme) Color(0x16FFFFFF) else Color(0x0E000000)
     val activeRow = if (darkTheme) Color(0x24FFFFFF) else Color(0x18000000)
 
-    val cover by produceState(
-        initialValue = CoverStore.cached(album.coverTrackId, 256)
-            ?: CoverStore.anyCached(album.coverTrackId),
-        album.coverTrackId
-    ) {
-        if (CoverStore.cached(album.coverTrackId, 256) == null) {
-            CoverStore.load(album.coverTrackId, 256) { value = it ?: value }
-        }
-    }
+    val cover = rememberCover(album.coverTrackId, 256)
     val fallback = remember(album.coverTrackId) { fallbackBrush(album.coverTrackId) }
     val shape = remember { RoundedCornerShape(4.dp) }
     val outline = remember { ClipOutline() }
@@ -227,12 +222,12 @@ internal fun AlbumSeamPanel(
             }
         }
 
-        // Scrollable tracklist.
+        // Scrollable tracklist (bottom inset keeps the last tracks clear of SPW's mini-player).
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .padding(vertical = 6.dp)
+                .weight(1f),
+            contentPadding = PaddingValues(top = 6.dp, bottom = 12.dp + bottomInset)
         ) {
             itemsIndexed(
                 items = album.tracks,

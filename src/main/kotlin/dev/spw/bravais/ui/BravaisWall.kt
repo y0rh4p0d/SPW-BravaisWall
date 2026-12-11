@@ -15,13 +15,17 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -105,6 +109,11 @@ fun BravaisWall(controller: BravaisController, darkTheme: Boolean) {
     val background = if (darkTheme) Color(0xFF11100F) else Color(0xFFF4F2EE)
     val items = controller.items
     val selectedAlbum = controller.selectedAlbum
+    val fullscreen = controller.fullscreen
+    val toolbarTopInset = if (controller.showToolbar) 58.dp else 10.dp
+    // Normal mode keeps controls clear of SPW's frosted bottom mini-player;
+    // Fullscreen mode leaves space only for the compact floating playback dock.
+    val safeBottomInset = if (fullscreen) 76.dp else 108.dp
 
     BoxWithConstraints(
         Modifier.fillMaxSize().background(background),
@@ -122,7 +131,13 @@ fun BravaisWall(controller: BravaisController, darkTheme: Boolean) {
                     controller.error != null -> CenteredText(controller.error.orEmpty(), darkTheme)
                     controller.tracks.isEmpty() -> CenteredText("音乐库中还没有歌曲", darkTheme)
                     items.isEmpty() -> CenteredText("没有匹配“${controller.searchQuery}”的结果", darkTheme)
-                    controller.coverflowMode -> CoverflowView(controller, items, darkTheme)
+                    controller.coverflowMode -> CoverflowView(
+                        controller = controller,
+                        items = items,
+                        darkTheme = darkTheme,
+                        topInset = toolbarTopInset,
+                        bottomInset = safeBottomInset
+                    )
                     else -> CollageField(controller, items, darkTheme)
                 }
 
@@ -137,6 +152,17 @@ fun BravaisWall(controller: BravaisController, darkTheme: Boolean) {
                             .zIndex(200f)
                     )
                 }
+
+                if (fullscreen) {
+                    FullscreenPlaybackDock(
+                        controller = controller,
+                        darkTheme = darkTheme,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 16.dp)
+                            .zIndex(210f)
+                    )
+                }
             }
 
             if (selectedAlbum != null) {
@@ -144,10 +170,140 @@ fun BravaisWall(controller: BravaisController, darkTheme: Boolean) {
                     album = selectedAlbum,
                     controller = controller,
                     darkTheme = darkTheme,
+                    bottomInset = safeBottomInset,
                     modifier = Modifier.width(seamWidth)
                 )
             }
         }
+    }
+}
+
+/**
+ * Compact floating playback control pill shown only in immersive fullscreen so the user
+ * can play/pause, skip tracks, or jump straight into SPW's native full playback interface.
+ */
+@Composable
+private fun FullscreenPlaybackDock(
+    controller: BravaisController,
+    darkTheme: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val barBg = if (darkTheme) Color(0xE0181715) else Color(0xEBFAF8F3)
+    val border = if (darkTheme) Color(0x30FFFFFF) else Color(0x26000000)
+    val ink = if (darkTheme) Color(0xFFF5F2EC) else Color(0xFF1A1816)
+    val subInk = if (darkTheme) Color(0x9EF5F2EC) else Color(0x9E1A1816)
+    val pillBg = if (darkTheme) Color(0x22FFFFFF) else Color(0x14000000)
+    val accentBg = if (darkTheme) Color(0xFFF5F2EC) else Color(0xFF1A1816)
+    val accentInk = if (darkTheme) Color(0xFF141210) else Color(0xFFFAF8F4)
+
+    val track = controller.currentTrack
+    val cover = track?.let { rememberCover(it.id, 96) }
+    val shape = remember { RoundedCornerShape(6.dp) }
+    val outline = remember { ClipOutline() }
+
+    Row(
+        modifier = modifier
+            .drawBehind {
+                val r = 24.dp.toPx()
+                drawRoundRect(color = barBg, cornerRadius = CornerRadius(r))
+                drawRoundRect(
+                    color = border,
+                    topLeft = Offset(0.5.dp.toPx(), 0.5.dp.toPx()),
+                    size = Size(size.width - 1.dp.toPx(), size.height - 1.dp.toPx()),
+                    cornerRadius = CornerRadius(r),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+            }
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Mini cover + song info; clicking opens SPW's native playback sheet.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .clickable { controller.openNativePlayer() }
+                .padding(end = 4.dp)
+        ) {
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clipToShape(shape, outline, rounded = true)
+                    .background(if (track != null) fallbackBrush(track.id) else Brush.linearGradient(listOf(pillBg, pillBg))),
+                contentAlignment = Alignment.Center
+            ) {
+                if (cover != null) {
+                    Image(
+                        bitmap = cover,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    BasicText("♪", style = TextStyle(color = subInk, fontSize = 14.sp))
+                }
+            }
+            Column(Modifier.widthIn(min = 90.dp, max = 220.dp)) {
+                BasicText(
+                    text = track?.title?.ifBlank { "未知歌曲" } ?: "未在播放",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(color = ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                )
+                BasicText(
+                    text = track?.artist?.ifBlank { "未知艺术家" } ?: "点击进入 SPW 播放界面",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(color = subInk, fontSize = 11.sp)
+                )
+            }
+        }
+
+        DockIconPill("⏮", pillBg, ink) { controller.previousTrack() }
+        DockIconPill(
+            text = if (controller.isPlaying) "⏸" else "▶",
+            bg = accentBg,
+            ink = accentInk
+        ) { controller.togglePlayPause() }
+        DockIconPill("⏭", pillBg, ink) { controller.nextTrack() }
+
+        Box(
+            Modifier
+                .background(pillBg, RoundedCornerShape(14.dp))
+                .clickable { controller.openNativePlayer() }
+                .padding(horizontal = 11.dp, vertical = 6.dp)
+        ) {
+            BasicText(
+                text = "播放控制 ↗",
+                style = TextStyle(color = ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            )
+        }
+
+        Box(
+            Modifier
+                .background(pillBg, RoundedCornerShape(14.dp))
+                .clickable { controller.exitFullscreen() }
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            BasicText(
+                text = "退出全屏",
+                style = TextStyle(color = subInk, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DockIconPill(text: String, bg: Color, ink: Color, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(30.dp)
+            .background(bg, RoundedCornerShape(15.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        BasicText(text, style = TextStyle(color = ink, fontSize = 12.sp, fontWeight = FontWeight.Bold))
     }
 }
 
@@ -501,16 +657,7 @@ private fun WallTile(
     onClick: () -> Unit,
     onDoubleClick: () -> Unit
 ) {
-    val cover by produceState(
-        initialValue = CoverStore.cached(item.coverTrackId, coverBudget)
-            ?: CoverStore.anyCached(item.coverTrackId),
-        item.coverTrackId,
-        coverBudget
-    ) {
-        if (CoverStore.cached(item.coverTrackId, coverBudget) == null) {
-            CoverStore.load(item.coverTrackId, coverBudget) { value = it ?: value }
-        }
-    }
+    val cover = rememberCover(item.coverTrackId, coverBudget)
     val fallback = remember(item.coverTrackId) { fallbackBrush(item.coverTrackId) }
     val shape = remember(corner) { RoundedCornerShape(corner) }
     val outline = remember(corner) { ClipOutline() }

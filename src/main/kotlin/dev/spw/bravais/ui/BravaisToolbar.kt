@@ -29,10 +29,7 @@ import dev.spw.bravais.BravaisController
 import dev.spw.bravais.WallSort
 
 /**
- * Compact floating HUD anchored at the top of the wall.
- *
- * Keeps mode switches (Collage / Flat Coverflow, Album Merge / Single Tracks), sort order,
- * instant filter, and "locate now playing" one click away without leaving the wall.
+ * Compact floating HUD anchored at the top-right of the wall.
  */
 @Composable
 internal fun BravaisToolbar(
@@ -66,7 +63,7 @@ internal fun BravaisToolbar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Segmented view switcher: Bravais Collage Wall <-> Flat Coverflow.
+        // View switcher: Bravais Collage Wall <-> iOS 8 Flat Coverflow.
         Row(
             modifier = Modifier
                 .background(idleBg, RoundedCornerShape(14.dp))
@@ -83,13 +80,26 @@ internal fun BravaisToolbar(
                 onClick = { if (controller.coverflowMode) controller.toggleCoverflowMode() }
             )
             ToolbarChip(
-                text = "Coverflow",
+                text = "平铺 Coverflow",
                 selected = controller.coverflowMode,
                 activeBg = activeBg,
                 activeInk = activeInk,
                 idleBg = Color.Transparent,
                 idleInk = subInk,
                 onClick = { if (!controller.coverflowMode) controller.toggleCoverflowMode() }
+            )
+        }
+
+        // Row count switcher in iOS 8 Coverflow mode (2 / 3 / 4 rows).
+        if (controller.coverflowMode) {
+            ToolbarChip(
+                text = "${controller.coverflowRows} 行",
+                selected = false,
+                activeBg = activeBg,
+                activeInk = activeInk,
+                idleBg = idleBg,
+                idleInk = ink,
+                onClick = { controller.cycleCoverflowRows() }
             )
         }
 
@@ -146,7 +156,7 @@ internal fun BravaisToolbar(
                     .background(idleBg, RoundedCornerShape(12.dp))
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             ) {
-                Box(Modifier.width(150.dp).height(18.dp), contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.width(140.dp).height(18.dp), contentAlignment = Alignment.CenterStart) {
                     if (controller.searchQuery.isEmpty()) {
                         BasicText(
                             text = "搜索专辑、歌曲、艺术家…",
@@ -159,7 +169,7 @@ internal fun BravaisToolbar(
                         singleLine = true,
                         textStyle = TextStyle(color = ink, fontSize = 12.sp),
                         cursorBrush = SolidColor(ink),
-                        modifier = Modifier.width(150.dp)
+                        modifier = Modifier.width(140.dp)
                     )
                 }
                 BasicText(
@@ -182,7 +192,28 @@ internal fun BravaisToolbar(
             )
         }
 
-        // Compact catalog count indicator.
+        // Open SPW native playback control page directly.
+        ToolbarChip(
+            text = "播放页 ↗",
+            selected = false,
+            activeBg = activeBg,
+            activeInk = activeInk,
+            idleBg = idleBg,
+            idleInk = ink,
+            onClick = { controller.openNativePlayer() }
+        )
+
+        // Immersive fullscreen toggle.
+        ToolbarChip(
+            text = if (controller.fullscreen) "退出全屏" else "⛶ 全屏",
+            selected = controller.fullscreen,
+            activeBg = activeBg,
+            activeInk = activeInk,
+            idleBg = idleBg,
+            idleInk = ink,
+            onClick = { controller.toggleFullscreen() }
+        )
+
         val unit = if (controller.mergeAlbums) "项" else "首"
         BasicText(
             text = "$itemCount $unit",

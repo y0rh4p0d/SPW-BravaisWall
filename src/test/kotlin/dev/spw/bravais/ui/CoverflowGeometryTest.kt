@@ -7,61 +7,42 @@ import org.junit.jupiter.api.Test
 class CoverflowGeometryTest {
 
     @Test
-    fun `hero size scales with viewport and stays within readable bounds`() {
-        assertEquals(160f, CoverflowGeometry.heroSize(300f, 200f))
-        assertEquals(440f, CoverflowGeometry.heroSize(3840f, 2160f))
-        val mid = CoverflowGeometry.heroSize(1280f, 800f)
-        assertTrue(mid in 160f..440f, "mid=$mid")
+    fun `tile size divides stage height evenly across requested rows`() {
+        // 3 rows with 4px gap across 608px -> (608 - 8) / 3 = 200px square tiles.
+        assertEquals(200, CoverflowGeometry.tileSize(availableHeight = 608, rows = 3, gap = 4))
+        assertEquals(64, CoverflowGeometry.tileSize(availableHeight = 100, rows = 4, gap = 4))
     }
 
     @Test
-    fun `scale peaks at center and decays monotonically outward`() {
-        assertEquals(1f, CoverflowGeometry.scaleFor(0f), 0.0001f)
-        val s1 = CoverflowGeometry.scaleFor(1f)
-        val s2 = CoverflowGeometry.scaleFor(2f)
-        val s3 = CoverflowGeometry.scaleFor(3f)
-        assertTrue(1f > s1 && s1 > s2 && s2 > s3 && s3 > 0.48f)
-        assertEquals(s1, CoverflowGeometry.scaleFor(-1f), 0.0001f)
+    fun `column count and column-major indexing cover every item without holes`() {
+        assertEquals(0, CoverflowGeometry.columnCount(0, 3))
+        assertEquals(1, CoverflowGeometry.columnCount(1, 3))
+        assertEquals(1, CoverflowGeometry.columnCount(3, 3))
+        assertEquals(2, CoverflowGeometry.columnCount(4, 3))
+        assertEquals(0, CoverflowGeometry.itemIndex(column = 0, row = 0, rows = 3))
+        assertEquals(2, CoverflowGeometry.itemIndex(column = 0, row = 2, rows = 3))
+        assertEquals(3, CoverflowGeometry.itemIndex(column = 1, row = 0, rows = 3))
     }
 
     @Test
-    fun `horizontal offsets are symmetric and fan sleeves in an overlapping cadence`() {
-        val hero = 300f
-        assertEquals(0f, CoverflowGeometry.offsetXFor(0f, hero), 0.0001f)
-        val x1 = CoverflowGeometry.offsetXFor(1f, hero)
-        val x2 = CoverflowGeometry.offsetXFor(2f, hero)
-        val x3 = CoverflowGeometry.offsetXFor(3f, hero)
-        assertEquals(-x1, CoverflowGeometry.offsetXFor(-1f, hero), 0.001f)
-        // Step from center to sleeve 1 is wider than outer sleeve cadence (overlapping fan).
-        assertTrue(x1 > (x2 - x1), "first gap ($x1) should exceed second gap (${x2 - x1})")
-        assertTrue((x2 - x1) >= (x3 - x2) - 1f)
-        // Adjacent sleeves overlap slightly: half(hero) + half(s1 * hero) > x1.
-        val halfSum = hero / 2f + hero * CoverflowGeometry.scaleFor(1f) / 2f
-        assertTrue(x1 < halfSum, "adjacent sleeve should overlap hero slightly")
+    fun `visible columns cull large horizontal catalogs with one-column overscan`() {
+        val range = CoverflowGeometry.visibleColumns(
+            scrollX = 2000f,
+            stepX = 204,
+            columns = 100,
+            viewportWidth = 1000
+        )
+        assertTrue(9 in range && 14 in range)
+        assertTrue(range.count() <= 10, "expected culled column window, got ${range.count()}")
+        assertEquals(IntRange.EMPTY, CoverflowGeometry.visibleColumns(0f, 200, 0, 1000))
     }
 
     @Test
-    fun `zIndex and dim alpha focus cleanly on the center sleeve`() {
-        assertTrue(CoverflowGeometry.zIndexFor(0f) > CoverflowGeometry.zIndexFor(1f))
-        assertTrue(CoverflowGeometry.zIndexFor(1f) > CoverflowGeometry.zIndexFor(2f))
-        assertEquals(0f, CoverflowGeometry.dimAlphaFor(0f), 0.0001f)
-        assertTrue(CoverflowGeometry.dimAlphaFor(2f) > CoverflowGeometry.dimAlphaFor(1f))
-        assertTrue(CoverflowGeometry.dimAlphaFor(10f) <= 0.56f)
-    }
-
-    @Test
-    fun `visible range culls large libraries to the sleeves near the viewport`() {
-        val range = CoverflowGeometry.visibleRange(50f, count = 500, viewportWidth = 1280f, heroSize = 300f)
-        assertTrue(50 in range)
-        assertTrue(range.count() < 25, "expected culled window, got ${range.count()}")
-        assertEquals(IntRange.EMPTY, CoverflowGeometry.visibleRange(0f, count = 0, viewportWidth = 1280f, heroSize = 300f))
-    }
-
-    @Test
-    fun `snap target projects fling velocity and clamps inside bounds`() {
-        assertEquals(0, CoverflowGeometry.snapTarget(0.2f, -5f, 10))
-        assertEquals(9, CoverflowGeometry.snapTarget(8.8f, 5f, 10))
-        assertEquals(5, CoverflowGeometry.snapTarget(3.0f, 10f, 10))
-        assertEquals(3, CoverflowGeometry.snapTarget(3.1f, 0f, 10))
+    fun `scrollXToCenter centers target column and clamps at edges`() {
+        // 20 columns * 200px (0 gap) = 4000px total width, viewport = 1000px -> maxScroll = 3000px.
+        assertEquals(0f, CoverflowGeometry.scrollXToCenter(index = 0, rows = 3, tileSize = 200, gap = 0, viewportWidth = 1000, columns = 20))
+        assertEquals(3000f, CoverflowGeometry.scrollXToCenter(index = 59, rows = 3, tileSize = 200, gap = 0, viewportWidth = 1000, columns = 20))
+        // index 30 -> col 10 -> center at 10*200 + 100 = 2100 -> scrollX = 2100 - 500 = 1600.
+        assertEquals(1600f, CoverflowGeometry.scrollXToCenter(index = 30, rows = 3, tileSize = 200, gap = 0, viewportWidth = 1000, columns = 20))
     }
 }

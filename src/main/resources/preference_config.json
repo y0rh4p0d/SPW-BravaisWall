@@ -7,8 +7,8 @@
         {
           "key": "view.coverflow",
           "type": "switch",
-          "title": "平面 Coverflow 模式",
-          "summary": "开启后切换为平面 Coverflow 封面流视图；关闭时为 Bravais 拼贴封面墙",
+          "title": "iOS 8 平铺 Coverflow 模式",
+          "summary": "开启后切换为 iOS 8 风格横向平铺 Coverflow 封面砖墙；关闭时为 Bravais 拼贴封面墙",
           "default_value": false
         },
         {

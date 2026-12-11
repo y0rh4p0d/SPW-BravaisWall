@@ -1,10 +1,7 @@
 package dev.spw.bravais.ui
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -14,19 +11,15 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -34,11 +27,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -46,6 +40,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -53,83 +48,60 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import dev.spw.bravais.BravaisController
-import dev.spw.bravais.WallCatalog
 import dev.spw.bravais.WallItem
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private val HoverCaptionShade = Brush.verticalGradient(
+    0f to Color.Transparent,
+    0.45f to Color(0x28000000),
+    1f to Color(0xDC000000)
+)
+
 /**
- * 2D Flat Coverflow view supporting both merged albums and single tracks.
+ * iOS 8-style flat tiled Coverflow wall:
  *
- * Strictly avoids offscreen `graphicsLayer` around artwork so SPW's Skia backend
- * renders covers cleanly at 60 fps.
+ * Pure, full-bleed square album covers tiled seamlessly across 2–4 horizontal rows
+ * (default 3 rows, like iOS 7/8 landscape Music), scrolling horizontally via mouse wheel
+ * or drag+fling. At rest covers stay completely clean; hovering reveals title/artist and a
+ * quick play control; clicking an album opens the right-side Folia tracklist panel.
  */
 @Composable
 internal fun CoverflowView(
     controller: BravaisController,
     items: List<WallItem>,
     darkTheme: Boolean,
+    topInset: Dp,
+    bottomInset: Dp,
     modifier: Modifier = Modifier
 ) {
     if (items.isEmpty()) return
 
     val scope = rememberCoroutineScope()
-    val focus = remember { Animatable(0f) }
-    var wheelSnapJob by remember { mutableStateOf<Job?>(null) }
-
-    // Keep focus inside bounds when filtering or toggling album merge.
-    LaunchedEffect(items.size) {
-        val clamped = focus.value.coerceIn(0f, (items.size - 1).toFloat())
-        if (clamped != focus.value) focus.snapTo(clamped)
-    }
-
-    // Respond to "Locate Now Playing" button in the toolbar.
-    LaunchedEffect(controller.locateRequest) {
-        if (controller.locateRequest == 0) return@LaunchedEffect
-        val target = controller.playingItemIndex
-        if (target in items.indices) {
-            focus.animateTo(
-                targetValue = target.toFloat(),
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
-            )
-        }
-    }
-
-    fun glideTo(index: Int) {
-        val clamped = index.coerceIn(0, items.lastIndex)
-        wheelSnapJob?.cancel()
-        scope.launch {
-            focus.animateTo(
-                targetValue = clamped.toFloat(),
-                animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)
-            )
-        }
-    }
-
-    val centeredIndex by remember(items.size) {
-        derivedStateOf { focus.value.roundToInt().coerceIn(0, items.lastIndex) }
-    }
-    val centeredItem = items[centeredIndex]
+    val rows = controller.coverflowRows.coerceIn(2, 4)
     val corner = controller.cornerRadius.dp
-    val ink = if (darkTheme) Color(0xFFF5F2EC) else Color(0xFF1C1917)
-    val subInk = if (darkTheme) Color(0xA6F5F2EC) else Color(0xA61C1917)
-    val pillBg = if (darkTheme) Color(0x22FFFFFF) else Color(0x16000000)
-    val accentBg = if (darkTheme) Color(0xFFF5F2EC) else Color(0xFF1C1917)
-    val accentInk = if (darkTheme) Color(0xFF141210) else Color(0xFFFAF8F4)
+    var scrollX by remember { mutableFloatStateOf(0f) }
+    var glideJob by remember { mutableStateOf<Job?>(null) }
+
+    fun stopGlide() {
+        glideJob?.cancel()
+        glideJob = null
+    }
 
     BoxWithConstraints(
         modifier
@@ -137,24 +109,82 @@ internal fun CoverflowView(
             .clipToViewport()
     ) {
         val density = LocalDensity.current
-        val widthPx = with(density) { maxWidth.toPx() }
-        val heightPx = with(density) { maxHeight.toPx() }
-        val heroPx = CoverflowGeometry.heroSize(widthPx, heightPx)
-        val coverBudget = remember(heroPx) {
-            val needed = (heroPx * 1.15f).roundToInt()
-            ((needed + 63) and -64).coerceAtLeast(256)
-        }
-        val deckCenterY = heightPx * 0.45f
+        val viewportWidth = with(density) { maxWidth.roundToPx() }
+        val viewportHeight = with(density) { maxHeight.roundToPx() }
+        val topPx = with(density) { topInset.roundToPx() }
+        val bottomPx = with(density) { bottomInset.roundToPx() }
+        val edgePad = with(density) { 10.dp.roundToPx() }
+        val gap = with(density) { (if (corner > 0.dp) 6.dp else 3.dp).roundToPx() }
 
-        val visibleRange by remember(items.size, widthPx, heroPx) {
-            derivedStateOf { CoverflowGeometry.visibleRange(focus.value, items.size, widthPx, heroPx) }
+        val stageHeight = (viewportHeight - topPx - bottomPx).coerceAtLeast(160)
+        val tilePx = CoverflowGeometry.tileSize(stageHeight, rows, gap)
+        val tileDp = with(density) { tilePx.toDp() }
+        val stepX = CoverflowGeometry.stepX(tilePx, gap)
+        val stepY = tilePx + gap
+        val columns = CoverflowGeometry.columnCount(items.size, rows)
+        val contentWidth = CoverflowGeometry.contentWidth(columns, tilePx, gap) + edgePad * 2
+        val maxScroll = CoverflowGeometry.maxScrollX(contentWidth, viewportWidth)
+
+        // Vertically center the tiled band inside the safe stage.
+        val bandHeight = rows * tilePx + (rows - 1) * gap
+        val originY = topPx + ((stageHeight - bandHeight) / 2).coerceAtLeast(0)
+        // Horizontally center if the whole library fits inside one screen.
+        val originX = if (contentWidth < viewportWidth) (viewportWidth - contentWidth) / 2 + edgePad else edgePad
+
+        val coverBudget = remember(tilePx) {
+            val needed = (tilePx * 1.1f).roundToInt()
+            ((needed + 63) and -64).coerceAtLeast(192)
         }
 
-        // Interactive deck area: handles horizontal drag + fling and mouse wheel (vertical or horizontal).
+        // Clamp scrollX whenever catalog size, rows, or window size changes.
+        LaunchedEffect(maxScroll) {
+            if (scrollX > maxScroll) scrollX = maxScroll
+            if (scrollX < 0f) scrollX = 0f
+        }
+
+        // Locate Now Playing: smoothly glide horizontally to center the playing album/track.
+        LaunchedEffect(controller.locateRequest) {
+            if (controller.locateRequest == 0) return@LaunchedEffect
+            val idx = controller.playingItemIndex
+            if (idx !in items.indices) return@LaunchedEffect
+            stopGlide()
+            val target = CoverflowGeometry.scrollXToCenter(
+                index = idx,
+                rows = rows,
+                tileSize = tilePx,
+                gap = gap,
+                viewportWidth = viewportWidth,
+                columns = columns
+            ).coerceIn(0f, maxScroll)
+            val start = scrollX
+            var firstFrame = -1L
+            while (true) {
+                val now = withFrameNanos { it }
+                if (firstFrame < 0L) firstFrame = now
+                val f = ((now - firstFrame) / 320_000_000f).coerceIn(0f, 1f)
+                val eased = FastOutSlowInEasing.transform(f)
+                scrollX = (start + (target - start) * eased).coerceIn(0f, maxScroll)
+                if (f >= 1f) break
+            }
+        }
+
+        val visibleCols by remember(stepX, columns, viewportWidth, originX) {
+            derivedStateOf {
+                CoverflowGeometry.visibleColumns(
+                    scrollX = (scrollX - originX).coerceAtLeast(0f),
+                    stepX = stepX,
+                    columns = columns,
+                    viewportWidth = viewportWidth
+                )
+            }
+        }
+
+        val wheelStepPx = with(density) { 108.dp.toPx() }
+
         Box(
             Modifier
                 .fillMaxSize()
-                .pointerInput(items.size, heroPx) {
+                .pointerInput(maxScroll, wheelStepPx, topPx) {
                     val tracker = VelocityTracker()
                     var dragging = false
                     var lastX = 0f
@@ -164,30 +194,19 @@ internal fun CoverflowView(
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             when (event.type) {
                                 PointerEventType.Scroll -> {
-                                    // Don't hijack scroll events over the bottom scrub/action bar or toolbar.
-                                    val pos = event.changes.firstOrNull()?.position
-                                    if (pos != null && (pos.y < 64f || pos.y > heightPx - 140f)) continue
                                     val dx = event.changes.fold(0f) { acc, c -> acc + c.scrollDelta.x }
                                     val dy = event.changes.fold(0f) { acc, c -> acc + c.scrollDelta.y }
+                                    // Both vertical and horizontal wheel scroll horizontally along the iOS 8 wall.
                                     val delta = if (abs(dx) > abs(dy)) dx else dy
-                                    if (delta != 0f) {
+                                    if (delta != 0f && maxScroll > 0f) {
+                                        stopGlide()
+                                        scrollX = (scrollX + delta * wheelStepPx).coerceIn(0f, maxScroll)
                                         event.changes.forEach { it.consume() }
-                                        val next = (focus.value + delta * 0.72f)
-                                            .coerceIn(0f, items.lastIndex.toFloat())
-                                        wheelSnapJob?.cancel()
-                                        scope.launch { focus.snapTo(next) }
-                                        wheelSnapJob = scope.launch {
-                                            delay(150)
-                                            val snapped = focus.value.roundToInt().coerceIn(0, items.lastIndex)
-                                            focus.animateTo(
-                                                snapped.toFloat(),
-                                                spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
-                                            )
-                                        }
                                     }
                                 }
 
                                 PointerEventType.Press -> {
+                                    stopGlide()
                                     dragging = false
                                     travelled = 0f
                                     tracker.resetTracking()
@@ -200,29 +219,38 @@ internal fun CoverflowView(
                                 PointerEventType.Move -> {
                                     val change = event.changes.firstOrNull() ?: continue
                                     if (!change.pressed) continue
-                                    if (change.position.y < 64f || change.position.y > heightPx - 140f) continue
                                     val dx = change.position.x - lastX
                                     lastX = change.position.x
                                     travelled += abs(dx)
-                                    if (!dragging && travelled > viewConfiguration.touchSlop) {
-                                        dragging = true
-                                        wheelSnapJob?.cancel()
-                                    }
-                                    if (dragging) {
+                                    if (!dragging && travelled > viewConfiguration.touchSlop) dragging = true
+                                    if (dragging && maxScroll > 0f) {
                                         tracker.addPosition(change.uptimeMillis, change.position)
-                                        val next = (focus.value + CoverflowGeometry.dragDeltaToSlots(dx, heroPx))
-                                            .coerceIn(0f, items.lastIndex.toFloat())
-                                        scope.launch { focus.snapTo(next) }
+                                        scrollX = (scrollX - dx).coerceIn(0f, maxScroll)
                                         event.changes.forEach { it.consume() }
                                     }
                                 }
 
                                 PointerEventType.Release -> {
-                                    if (dragging) {
-                                        val vx = tracker.calculateVelocity().x
-                                        val slotVel = CoverflowGeometry.dragDeltaToSlots(vx, heroPx)
-                                        val target = CoverflowGeometry.snapTarget(focus.value, slotVel, items.size)
-                                        glideTo(target)
+                                    if (dragging && maxScroll > 0f) {
+                                        val vx = -tracker.calculateVelocity().x
+                                        if (abs(vx) > 220f) {
+                                            glideJob = scope.launch {
+                                                var speed = vx
+                                                var prevFrame = 0L
+                                                while (abs(speed) > 28f) {
+                                                    withFrameNanos { now ->
+                                                        if (prevFrame != 0L) {
+                                                            val dt = (now - prevFrame) / 1_000_000_000f
+                                                            speed *= exp(-4.2f * dt)
+                                                            val before = scrollX
+                                                            scrollX = (scrollX + speed * dt).coerceIn(0f, maxScroll)
+                                                            if (scrollX == before) speed = 0f
+                                                        }
+                                                        prevFrame = now
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                     dragging = false
                                     travelled = 0f
@@ -232,168 +260,91 @@ internal fun CoverflowView(
                     }
                 }
         ) {
-            // Render visible sleeves ordered by index; zIndex handles symmetric overlap toward center.
-            for (index in visibleRange) {
-                val item = items[index]
-                key(item.key) {
-                    val distance = index - focus.value
-                    val scale = CoverflowGeometry.scaleFor(distance)
-                    val cardPx = (heroPx * scale).roundToInt().coerceAtLeast(48)
-                    val offsetX = CoverflowGeometry.offsetXFor(distance, heroPx)
-                    val offsetY = CoverflowGeometry.offsetYFor(distance, heroPx)
-                    val dimAlpha = CoverflowGeometry.dimAlphaFor(distance)
-                    val z = CoverflowGeometry.zIndexFor(distance)
-                    val isCenter = index == centeredIndex
-
-                    CoverflowSleeve(
-                        item = item,
-                        distance = distance,
-                        isCenter = isCenter,
-                        isPlaying = item.containsTrack(controller.playingId),
-                        showStackEdges = controller.stackEdges && item.isStack,
-                        darkTheme = darkTheme,
-                        sizeDp = with(density) { cardPx.toDp() },
-                        corner = corner,
-                        dimAlpha = dimAlpha,
-                        coverBudget = coverBudget,
-                        modifier = Modifier
-                            .zIndex(z)
-                            .offset {
-                                IntOffset(
-                                    (widthPx / 2f + offsetX - cardPx / 2f).roundToInt(),
-                                    (deckCenterY + offsetY - cardPx / 2f).roundToInt()
-                                )
-                            },
-                        onClick = {
-                            if (!isCenter) {
-                                glideTo(index)
-                            } else if (item is WallItem.AlbumGroup) {
-                                if (controller.selectedAlbum?.key == item.key) {
-                                    controller.closeAlbum()
-                                } else {
-                                    controller.openAlbum(item)
-                                }
-                            } else {
-                                controller.playItem(item)
-                            }
-                        },
-                        onDoubleClick = {
-                            if (!isCenter) glideTo(index)
-                            controller.playItem(item)
-                        }
-                    )
-                }
-            }
-
-            // Left / Right subtle step buttons for mouse users.
-            if (centeredIndex > 0) {
-                DeckStepButton(
-                    label = "‹",
-                    ink = ink,
-                    bg = pillBg,
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 18.dp)
-                        .zIndex(120f),
-                    onClick = { glideTo(centeredIndex - 1) }
-                )
-            }
-            if (centeredIndex < items.lastIndex) {
-                DeckStepButton(
-                    label = "›",
-                    ink = ink,
-                    bg = pillBg,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = 18.dp)
-                        .zIndex(120f),
-                    onClick = { glideTo(centeredIndex + 1) }
-                )
-            }
-
-            // Bottom focus metadata, actions, and scrub rail.
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 32.dp, vertical = 20.dp)
-                    .zIndex(130f),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                BasicText(
-                    text = centeredItem.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(
-                        color = ink,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    )
-                )
-                Spacer(Modifier.height(4.dp))
-                val metaParts = buildList {
-                    add(centeredItem.subtitle)
-                    if (centeredItem.year > 0) add(centeredItem.year.toString())
-                    if (centeredItem is WallItem.AlbumGroup) add("${centeredItem.tracks.size} 首")
-                    val dur = WallCatalog.formatDuration(centeredItem.totalDurationMs)
-                    if (dur.isNotEmpty()) add(dur)
-                    if (centeredItem.genre.isNotBlank()) add(centeredItem.genre)
-                }
-                BasicText(
-                    text = metaParts.joinToString(" · "),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(
-                        color = subInk,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        textAlign = TextAlign.Center
-                    )
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val centerPlaying = centeredItem.containsTrack(controller.playingId) && controller.isPlaying
-                    ActionPill(
-                        text = if (centerPlaying) {
-                            "暂停"
-                        } else if (centeredItem is WallItem.AlbumGroup) {
-                            "▶ 播放专辑"
-                        } else {
-                            "▶ 播放歌曲"
-                        },
-                        bg = accentBg,
-                        ink = accentInk,
-                        onClick = {
-                            if (centerPlaying) controller.togglePlayPause()
-                            else controller.playItem(centeredItem)
-                        }
-                    )
-                    if (centeredItem is WallItem.AlbumGroup) {
-                        val open = controller.selectedAlbum?.key == centeredItem.key
-                        ActionPill(
-                            text = if (open) "收起曲目" else "曲目列表 (${centeredItem.tracks.size})",
-                            bg = pillBg,
-                            ink = ink,
+            for (col in visibleCols) {
+                for (row in 0 until rows) {
+                    val idx = CoverflowGeometry.itemIndex(col, row, rows)
+                    if (idx !in items.indices) continue
+                    val item = items[idx]
+                    key(col, row) {
+                        val x = (originX + col * stepX - scrollX).roundToInt()
+                        val y = originY + row * stepY
+                        val selected = controller.selectedAlbum?.key == item.key
+                        val playing = item.containsTrack(controller.playingId)
+                        IosCoverTile(
+                            item = item,
+                            sizeDp = tileDp,
+                            corner = corner,
+                            selected = selected,
+                            playing = playing,
+                            coverBudget = coverBudget,
+                            modifier = Modifier.offset { IntOffset(x, y) },
                             onClick = {
-                                if (open) controller.closeAlbum() else controller.openAlbum(centeredItem)
-                            }
+                                when (item) {
+                                    is WallItem.AlbumGroup -> {
+                                        if (controller.selectedAlbum?.key == item.key) {
+                                            controller.closeAlbum()
+                                        } else {
+                                            controller.openAlbum(item)
+                                        }
+                                    }
+                                    is WallItem.SingleTrack -> controller.playItem(item)
+                                }
+                            },
+                            onDoubleClick = { controller.playItem(item) },
+                            onQuickPlay = { controller.playItem(item) }
                         )
                     }
                 }
-                if (items.size > 1) {
-                    Spacer(Modifier.height(12.dp))
-                    CoverflowScrubRail(
-                        current = centeredIndex,
-                        total = items.size,
-                        ink = ink,
-                        subInk = subInk,
-                        onJump = ::glideTo
-                    )
-                }
+            }
+
+            // Sleek horizontal scrollbar at the top-left (strictly clear of SPW's bottom mini-player).
+            if (maxScroll > 0f) {
+                val trackInk = if (darkTheme) Color(0x88F5F2EC) else Color(0x881A1816)
+                val trackBg = if (darkTheme) Color(0x22FFFFFF) else Color(0x18000000)
+                val thumbFrac = (viewportWidth.toFloat() / contentWidth.coerceAtLeast(1)).coerceIn(0.08f, 1f)
+                val progress = (scrollX / maxScroll).coerceIn(0f, 1f)
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 18.dp, top = if (controller.showToolbar) 26.dp else 10.dp)
+                        .fillMaxWidth(0.24f)
+                        .height(12.dp)
+                        .zIndex(150f)
+                        .pointerInput(maxScroll) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val e = awaitPointerEvent()
+                                    if (e.type == PointerEventType.Press ||
+                                        (e.type == PointerEventType.Move && e.changes.any { it.pressed })
+                                    ) {
+                                        val px = e.changes.firstOrNull()?.position?.x ?: continue
+                                        val f = (px / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                        stopGlide()
+                                        scrollX = f * maxScroll
+                                        e.changes.forEach { it.consume() }
+                                    }
+                                }
+                            }
+                        }
+                        .drawBehind {
+                            val h = 4.dp.toPx()
+                            val y = (size.height - h) / 2f
+                            drawRoundRect(
+                                color = trackBg,
+                                topLeft = Offset(0f, y),
+                                size = Size(size.width, h),
+                                cornerRadius = CornerRadius(h / 2f)
+                            )
+                            val thumbW = size.width * thumbFrac
+                            val thumbX = (size.width - thumbW) * progress
+                            drawRoundRect(
+                                color = trackInk,
+                                topLeft = Offset(thumbX, y),
+                                size = Size(thumbW, h),
+                                cornerRadius = CornerRadius(h / 2f)
+                            )
+                        }
+                )
             }
         }
     }
@@ -401,31 +352,19 @@ internal fun CoverflowView(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CoverflowSleeve(
+private fun IosCoverTile(
     item: WallItem,
-    distance: Float,
-    isCenter: Boolean,
-    isPlaying: Boolean,
-    showStackEdges: Boolean,
-    darkTheme: Boolean,
     sizeDp: Dp,
     corner: Dp,
-    dimAlpha: Float,
+    selected: Boolean,
+    playing: Boolean,
     coverBudget: Int,
     modifier: Modifier,
     onClick: () -> Unit,
-    onDoubleClick: () -> Unit
+    onDoubleClick: () -> Unit,
+    onQuickPlay: () -> Unit
 ) {
-    val cover by produceState(
-        initialValue = CoverStore.cached(item.coverTrackId, coverBudget)
-            ?: CoverStore.anyCached(item.coverTrackId),
-        item.coverTrackId,
-        coverBudget
-    ) {
-        if (CoverStore.cached(item.coverTrackId, coverBudget) == null) {
-            CoverStore.load(item.coverTrackId, coverBudget) { value = it ?: value }
-        }
-    }
+    val cover = rememberCover(item.coverTrackId, coverBudget)
     val fallback = remember(item.coverTrackId) { fallbackBrush(item.coverTrackId) }
     val shape = remember(corner) { RoundedCornerShape(corner) }
     val outline = remember(corner) { ClipOutline() }
@@ -433,75 +372,42 @@ private fun CoverflowSleeve(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
 
-    val hoverLift by animateFloatAsState(
-        targetValue = if (hovered && !isCenter) -12f else 0f,
-        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
-        label = "coverflow-hover"
+    val lift = animateFloatAsState(
+        targetValue = if (hovered) 1.045f else 1f,
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+        label = "ios-cover-lift"
     )
-    val stackShift by animateFloatAsState(
-        targetValue = if (showStackEdges && !hovered) 1f else 0f,
-        animationSpec = tween(durationMillis = 220),
-        label = "coverflow-stack"
-    )
-
-    // Stack edges peek outward from the center so the deck reads like fanned record sleeves.
-    val edgeDirX = when {
-        distance < -0.25f -> -1f
-        else -> 1f
-    }
 
     Box(
         modifier
-            .offset { IntOffset(0, hoverLift.roundToInt()) }
+            .zIndex(if (hovered) 12f else if (selected || playing) 4f else 0f)
             .size(sizeDp)
             .hoverable(interaction)
-            .drawBehind {
-                val r = corner.toPx()
-                // Soft layered drop shadow drawn directly on canvas (no offscreen layer).
-                val shadowSpread = if (isCenter) 14.dp.toPx() else 6.dp.toPx()
-                val shadowAlpha = if (isCenter) 0.24f else 0.14f
-                for (step in 3 downTo 1) {
-                    val pad = shadowSpread * (step / 3f)
-                    val a = shadowAlpha * (1f - (step - 1) * 0.28f) / 2.2f
-                    drawRoundRect(
-                        color = Color.Black.copy(alpha = a),
-                        topLeft = Offset(-pad * 0.35f, pad * 0.45f),
-                        size = Size(size.width + pad * 0.7f, size.height + pad * 0.55f),
-                        cornerRadius = CornerRadius(r + pad * 0.3f)
+            .layout { measurable, constraints ->
+                val factor = lift.value
+                val w = constraints.maxWidth
+                val h = constraints.maxHeight
+                if (factor == 1f || w <= 0 || h <= 0) {
+                    val p = measurable.measure(constraints)
+                    layout(w, h) { p.place(0, 0) }
+                } else {
+                    val p = measurable.measure(
+                        Constraints.fixed((w * factor).roundToInt(), (h * factor).roundToInt())
                     )
+                    layout(w, h) {
+                        p.place(-(p.width - w) / 2, -(p.height - h) / 2)
+                    }
                 }
-                // Folia-style stepped record/sleeve stack edges for merged multi-track albums.
-                if (stackShift > 0.01f) {
-                    val near = (4.dp.toPx() * stackShift)
-                    val far = (8.dp.toPx() * stackShift)
-                    val nearColor = if (darkTheme) Color(0xFF474440) else Color(0xFFC8C2B8)
-                    val farColor = if (darkTheme) Color(0xFF2D2B28) else Color(0xFFDAD5CC)
-                    val lineColor = if (darkTheme) Color(0xFF141312) else Color(0xFF8C857B)
+            }
+            .drawBehind {
+                if (hovered) {
+                    val pad = 8.dp.toPx()
+                    val r = corner.toPx()
                     drawRoundRect(
-                        color = farColor,
-                        topLeft = Offset(far * edgeDirX, far * 0.65f),
-                        size = size,
-                        cornerRadius = CornerRadius(r)
-                    )
-                    drawRoundRect(
-                        color = lineColor,
-                        topLeft = Offset(far * edgeDirX, far * 0.65f),
-                        size = size,
-                        cornerRadius = CornerRadius(r),
-                        style = Stroke(width = 1.dp.toPx())
-                    )
-                    drawRoundRect(
-                        color = nearColor,
-                        topLeft = Offset(near * edgeDirX, near * 0.65f),
-                        size = size,
-                        cornerRadius = CornerRadius(r)
-                    )
-                    drawRoundRect(
-                        color = lineColor,
-                        topLeft = Offset(near * edgeDirX, near * 0.65f),
-                        size = size,
-                        cornerRadius = CornerRadius(r),
-                        style = Stroke(width = 1.dp.toPx())
+                        color = Color(0x44000000),
+                        topLeft = Offset(-pad * 0.3f, pad * 0.35f),
+                        size = Size(size.width + pad * 0.6f, size.height + pad * 0.45f),
+                        cornerRadius = CornerRadius(r + 4.dp.toPx())
                     )
                 }
             }
@@ -514,175 +420,116 @@ private fun CoverflowSleeve(
                 onDoubleClick = onDoubleClick
             )
     ) {
-        val veil = Modifier.drawWithContent {
-            drawContent()
-            val effectiveDim = if (hovered) dimAlpha * 0.4f else dimAlpha
-            if (effectiveDim > 0.005f) {
-                drawRect(Color.Black, alpha = effectiveDim)
-            }
-        }
         val art = cover
         if (art != null) {
             Image(
                 bitmap = art,
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize().then(veil),
+                modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
-        } else {
-            Box(Modifier.fillMaxSize().then(veil))
         }
 
-        // Top-left track-count badge for merged multi-track albums.
-        val badge = item.badgeText
-        if (badge != null && (isCenter || abs(distance) < 1.6f)) {
+        // Playing badge in top-left corner.
+        if (playing) {
             Box(
                 Modifier
                     .align(Alignment.TopStart)
-                    .padding(8.dp)
-                    .background(Color(0xA6141210), RoundedCornerShape(4.dp))
+                    .padding(6.dp)
+                    .background(Color(0xD9141210), RoundedCornerShape(4.dp))
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 BasicText(
-                    text = badge,
-                    style = TextStyle(
-                        color = Color(0xFFF5F2EC),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    text = "▶",
+                    style = TextStyle(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 )
             }
         }
 
-        // Subtle rim on center sleeve, or crisp white ring if playing.
-        if (isCenter || isPlaying) {
-            val stroke = with(LocalDensity.current) { (if (isPlaying) 2.5.dp else 1.dp).toPx() }
-            val ringRadius = with(LocalDensity.current) {
-                (corner - 1.dp).coerceAtLeast(0.dp).toPx()
+        // Pure artwork at rest (iOS 8 look); clean metadata + quick play appear on hover.
+        if (hovered) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        drawRect(HoverCaptionShade)
+                        drawContent()
+                    }
+            ) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(7.dp)
+                        .background(Color(0xEBF5F2EC), RoundedCornerShape(14.dp))
+                        .clickable(onClick = onQuickPlay)
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    BasicText(
+                        text = "▶",
+                        style = TextStyle(
+                            color = Color(0xFF141210),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+                Column(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 9.dp, vertical = 8.dp)
+                ) {
+                    BasicText(
+                        text = item.title,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(
+                            color = Color(0xFFF7F4EE),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = 15.sp
+                        )
+                    )
+                    val sub = if (item is WallItem.AlbumGroup && item.tracks.size > 1) {
+                        "${item.subtitle} · ${item.tracks.size} 首"
+                    } else {
+                        item.subtitle
+                    }
+                    BasicText(
+                        text = sub,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(
+                            color = Color(0xCCF7F4EE),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    )
+                }
             }
-            val borderColor = if (isPlaying) Color.White else Color(0x55FFFFFF)
+        }
+
+        // Crisp border when selected, hovered, or currently playing.
+        if (playing || selected || hovered) {
+            val stroke = with(LocalDensity.current) { (if (playing || selected) 2.5.dp else 1.5.dp).toPx() }
+            val r = with(LocalDensity.current) { (corner - 1.dp).coerceAtLeast(0.dp).toPx() }
+            val color = if (playing || selected) Color.White else Color(0xBBFFFFFF)
             Box(
                 Modifier
                     .fillMaxSize()
                     .drawBehind {
                         drawRoundRect(
-                            color = borderColor,
+                            color = color,
                             topLeft = Offset(stroke / 2f, stroke / 2f),
                             size = Size(
                                 (size.width - stroke).coerceAtLeast(0f),
                                 (size.height - stroke).coerceAtLeast(0f)
                             ),
-                            cornerRadius = CornerRadius(ringRadius),
+                            cornerRadius = CornerRadius(r),
                             style = Stroke(width = stroke)
                         )
                     }
             )
         }
-    }
-}
-
-@Composable
-private fun DeckStepButton(
-    label: String,
-    ink: Color,
-    bg: Color,
-    modifier: Modifier,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier
-            .size(38.dp)
-            .background(bg, RoundedCornerShape(19.dp))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        BasicText(
-            text = label,
-            style = TextStyle(color = ink, fontSize = 22.sp, fontWeight = FontWeight.Medium)
-        )
-    }
-}
-
-@Composable
-private fun ActionPill(
-    text: String,
-    bg: Color,
-    ink: Color,
-    onClick: () -> Unit
-) {
-    Box(
-        Modifier
-            .background(bg, RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 7.dp)
-    ) {
-        BasicText(
-            text = text,
-            style = TextStyle(color = ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        )
-    }
-}
-
-@Composable
-private fun CoverflowScrubRail(
-    current: Int,
-    total: Int,
-    ink: Color,
-    subInk: Color,
-    onJump: (Int) -> Unit
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.width(340.dp)
-    ) {
-        Box(
-            Modifier
-                .weight(1f)
-                .height(16.dp)
-                .pointerInput(total) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            if (event.type == PointerEventType.Press ||
-                                (event.type == PointerEventType.Move && event.changes.any { it.pressed })
-                            ) {
-                                val x = event.changes.firstOrNull()?.position?.x ?: continue
-                                val frac = (x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                val idx = (frac * (total - 1)).roundToInt().coerceIn(0, total - 1)
-                                onJump(idx)
-                                event.changes.forEach { it.consume() }
-                            }
-                        }
-                    }
-                }
-                .drawBehind {
-                    val trackY = size.height / 2f
-                    val trackH = 3.dp.toPx()
-                    drawRoundRect(
-                        color = subInk.copy(alpha = 0.25f),
-                        topLeft = Offset(0f, trackY - trackH / 2f),
-                        size = Size(size.width, trackH),
-                        cornerRadius = CornerRadius(trackH / 2f)
-                    )
-                    val frac = if (total > 1) current.toFloat() / (total - 1) else 0f
-                    val thumbX = frac * size.width
-                    drawRoundRect(
-                        color = ink,
-                        topLeft = Offset(0f, trackY - trackH / 2f),
-                        size = Size(thumbX.coerceAtLeast(trackH), trackH),
-                        cornerRadius = CornerRadius(trackH / 2f)
-                    )
-                    drawCircle(
-                        color = ink,
-                        radius = 5.dp.toPx(),
-                        center = Offset(thumbX, trackY)
-                    )
-                }
-        )
-        BasicText(
-            text = "${current + 1} / $total",
-            style = TextStyle(color = subInk, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-        )
     }
 }

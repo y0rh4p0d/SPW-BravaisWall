@@ -1,5 +1,9 @@
 package dev.spw.bravais.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import com.xuncorp.spw.workshop.api.WorkshopApi
@@ -190,4 +194,33 @@ internal object CoverStore {
         }
         null
     }
+}
+
+/**
+ * Synchronous-first cover loader for Compose tiles.
+ *
+ * Unlike `produceState`, switching [trackId] (for example after changing sort order) never
+ * leaves a previous item's bitmap on screen: cached covers return on the very same frame,
+ * and uncached covers reset immediately to their own lower-res cache or fallback gradient.
+ */
+@Composable
+internal fun rememberCover(trackId: String, budget: Int): ImageBitmap? {
+    if (trackId.isBlank()) return null
+    val exactNow = CoverStore.cached(trackId, budget)
+    if (exactNow != null) return exactNow
+
+    val state = remember(trackId, budget) {
+        mutableStateOf(CoverStore.anyCached(trackId))
+    }
+    LaunchedEffect(trackId, budget) {
+        val cached = CoverStore.cached(trackId, budget)
+        if (cached != null) {
+            state.value = cached
+        } else {
+            CoverStore.load(trackId, budget) { loaded ->
+                if (loaded != null) state.value = loaded
+            }
+        }
+    }
+    return state.value
 }

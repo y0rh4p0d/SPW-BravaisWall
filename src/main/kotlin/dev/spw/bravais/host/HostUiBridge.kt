@@ -79,6 +79,7 @@ class HostUiBridge(
     private val themeConfigs = method(targets.theme().configs())
     private val themeDark = method(targets.theme().dark())
     private val navigate = method(targets.navigate())
+    private val expandPlayer = method(targets.expandPlayer())
     private val collapsePlayer = method(targets.collapsePlayer())
     private val playerState = field(targets.playerState())
     private val playerExpanded = method(targets.playerExpanded())
@@ -158,6 +159,15 @@ class HostUiBridge(
     fun playerExpanded(): Boolean = navigator?.let {
         playerExpanded.invoke(playerState.get(it)) as Boolean
     } == true
+
+    /** Opens SPW's native full-screen player / playback control sheet. */
+    fun openPlayerSheet(): Boolean {
+        val host = navigator ?: return false
+        return runCatching {
+            replay { expandPlayer.invoke(host) }
+            true
+        }.getOrDefault(false)
+    }
 
     @Composable
     fun isDarkTheme(): Boolean = if (publicSaltTheme) {

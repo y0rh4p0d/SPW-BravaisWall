@@ -38,7 +38,18 @@ class BravaisController {
 
     /** Active playback snapshot from SPW. */
     var playingId by mutableStateOf<String?>(null); private set
+    var currentTrack by mutableStateOf<MediaItem?>(null); private set
     var isPlaying by mutableStateOf(false); private set
+
+    /** True when the wall is expanded into edge-to-edge immersive fullscreen. */
+    var fullscreen by mutableStateOf(false); private set
+
+    /** Row count for iOS 8 flat tiled Coverflow (2..4, default 3). */
+    var coverflowRows by mutableIntStateOf(3); private set
+
+    /** Hook provided by [HostUiIntegration] to expand SPW's native playback control sheet. */
+    @Volatile
+    internal var onOpenNativePlayer: (() -> Boolean)? = null
 
     /** Module settings (synced bidirectionally with preference_config.json). */
     var coverflowMode by mutableStateOf(false); private set
@@ -97,6 +108,7 @@ class BravaisController {
     }
 
     fun close() {
+        fullscreen = false
         active = false
         expandedKey = null
         selectedAlbum = null
@@ -108,7 +120,8 @@ class BravaisController {
      * 1. Close album tracklist drawer
      * 2. Close/clear search bar
      * 3. Collapse expanded collage card
-     * 4. Otherwise let host navigation close the wall
+     * 4. Exit immersive fullscreen back to docked wall
+     * 5. Otherwise let host navigation close the wall
      */
     fun consumeBack(): Boolean {
         if (selectedAlbum != null) {
@@ -124,7 +137,42 @@ class BravaisController {
             expandedKey = null
             return true
         }
+        if (fullscreen) {
+            fullscreen = false
+            return true
+        }
         return false
+    }
+
+    fun toggleFullscreen() {
+        fullscreen = !fullscreen
+    }
+
+    fun exitFullscreen() {
+        fullscreen = false
+    }
+
+    fun cycleCoverflowRows() {
+        coverflowRows = when (coverflowRows) {
+            2 -> 3
+            3 -> 4
+            else -> 2
+        }
+    }
+
+    /**
+     * Leaves immersive fullscreen (if active) and opens SPW's native full playback control sheet
+     * so users always keep one-click access to lyrics, queue, and audio controls.
+     */
+    fun openNativePlayer() {
+        fullscreen = false
+        EventQueue.invokeLater {
+            if (closed) return@invokeLater
+            val opened = runCatching { onOpenNativePlayer?.invoke() == true }.getOrDefault(false)
+            if (!opened) {
+                WorkshopApi.ui.toast("当前无法展开播放控制页", WorkshopApi.Ui.ToastType.Warning)
+            }
+        }
     }
 
     fun toggleExpanded(key: String) {
@@ -233,6 +281,18 @@ class BravaisController {
         }
     }
 
+    fun previousTrack() {
+        runHostAction("无法切换上一首") {
+            WorkshopApi.playback.previous()
+        }
+    }
+
+    fun nextTrack() {
+        runHostAction("无法切换下一首") {
+            WorkshopApi.playback.next()
+        }
+    }
+
     internal fun onHostPlaybackChanged(playing: Boolean?) {
         if (closed) return
         if (playing != null) {
@@ -315,14 +375,15 @@ class BravaisController {
     }
 
     private fun readNowPlaying() {
-        val id = runCatching { WorkshopApi.playback.getCurrentMediaItem()?.id ?: "" }
-            .getOrDefault("")
+        val item = runCatching { WorkshopApi.playback.getCurrentMediaItem() }.getOrNull()
+        val id = item?.id.orEmpty()
         val playing = runCatching { WorkshopApi.playback.isPlaying() }
             .getOrDefault(isPlaying)
-        if (id == playingId && playing == isPlaying) return
+        if (id == playingId && playing == isPlaying && item == currentTrack) return
         EventQueue.invokeLater {
             if (!closed) {
                 playingId = id.ifBlank { null }
+                currentTrack = item
                 isPlaying = playing
             }
         }
