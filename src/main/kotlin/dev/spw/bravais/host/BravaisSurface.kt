@@ -5,12 +5,10 @@ package dev.spw.bravais.host
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.currentComposer
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
@@ -20,12 +18,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.WindowPlacement
 import dev.spw.bravais.BravaisController
-import dev.spw.bravais.BravaisLog
 import dev.spw.bravais.ui.BravaisWall
-import java.awt.KeyboardFocusManager
-import java.awt.Window
 
 /** Keeps SPW's page/state in composition while Bravais Wall owns the content area (or full window). */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -73,23 +67,8 @@ fun BravaisSurface(
         if (active) {
             val darkTheme = bridge.isDarkTheme()
             if (fullscreen) {
-                // Edge-to-edge immersive fullscreen: expand the host ComposeWindow to fullscreen
-                // (restoring previous placement on exit) and host the wall in a full-window Dialog
-                // layer above SPW's sidebar, titlebar, and mini-player.
-                val hostWindow = findHostComposeWindow()
-                DisposableEffect(hostWindow) {
-                    val previous = hostWindow?.placement
-                    if (hostWindow != null && previous != WindowPlacement.Fullscreen) {
-                        runCatching { hostWindow.placement = WindowPlacement.Fullscreen }
-                            .onFailure { BravaisLog.error("Entering window fullscreen failed", it) }
-                    }
-                    onDispose {
-                        if (hostWindow != null && previous != null && hostWindow.placement == WindowPlacement.Fullscreen) {
-                            runCatching { hostWindow.placement = previous }
-                                .onFailure { BravaisLog.error("Restoring window placement failed", it) }
-                        }
-                    }
-                }
+                // Full-window immersive overlay covering SPW's sidebar, caption bar, and mini-player
+                // without touching ComposeWindow.placement (which conflicts with SPW's FluentLib DWM).
                 Dialog(
                     onDismissRequest = {
                         if (!controller.consumeBack()) controller.exitFullscreen()
@@ -98,6 +77,7 @@ fun BravaisSurface(
                         dismissOnBackPress = true,
                         dismissOnClickOutside = false,
                         usePlatformDefaultWidth = false,
+                        usePlatformInsets = false,
                         scrimColor = Color.Transparent
                     )
                 ) {
@@ -108,12 +88,4 @@ fun BravaisSurface(
             }
         }
     }
-}
-
-private fun findHostComposeWindow(): ComposeWindow? {
-    val active = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
-    if (active is ComposeWindow && active.isShowing) return active
-    return Window.getWindows()
-        .filterIsInstance<ComposeWindow>()
-        .firstOrNull { it.isShowing }
 }
