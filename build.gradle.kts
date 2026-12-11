@@ -51,7 +51,8 @@ spmod {
     PluginName = "SPW Bravais Wall"
     PluginDescription = "SPW 拼贴封面墙与平面 Coverflow"
     PluginVersion = project.version.toString()
-    PluginProvider = "SPW Bravais Contributors"
+    PluginOpenSourceUrl = "https://github.com/y0rh4p0d/SPW-BravaisWall"
+    PluginProvider = "y0rh4p0d"
     PluginHasConfig = true
     PluginPermissions = listOf(
         PluginPermission.LIBRARY_READ,

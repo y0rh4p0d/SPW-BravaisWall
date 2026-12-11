@@ -32,7 +32,6 @@ class HostUiIntegration(
                     if (closed) return@invokeLater
                     try {
                         val bridge = HostUiBridge(main, host.classLoader, controller)
-                        controller.onOpenNativePlayer = bridge::openPlayerSheet
                         HostUiHooks(bridge, controller).also {
                             it.install()
                             hooks = it
@@ -57,7 +56,6 @@ class HostUiIntegration(
         BravaisLog.info("host integration closing")
         worker.shutdownNow()
         val release = {
-            controller.onOpenNativePlayer = null
             hooks?.close()
             hooks = null
         }

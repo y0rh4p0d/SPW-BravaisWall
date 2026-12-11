@@ -192,17 +192,6 @@ internal fun BravaisToolbar(
             )
         }
 
-        // Open SPW native playback control page directly.
-        ToolbarChip(
-            text = "播放页 ↗",
-            selected = false,
-            activeBg = activeBg,
-            activeInk = activeInk,
-            idleBg = idleBg,
-            idleInk = ink,
-            onClick = { controller.openNativePlayer() }
-        )
-
         // Immersive fullscreen toggle.
         ToolbarChip(
             text = if (controller.fullscreen) "退出全屏" else "⛶ 全屏",
