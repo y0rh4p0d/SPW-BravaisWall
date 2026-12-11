@@ -1,0 +1,60 @@
+{
+  "configs": [
+    {
+      "title": "视图与专辑",
+      "config": "config.json",
+      "preferences": [
+        {
+          "key": "view.coverflow",
+          "type": "switch",
+          "title": "平面 Coverflow 模式",
+          "summary": "开启后切换为平面 Coverflow 封面流视图；关闭时为 Bravais 拼贴封面墙",
+          "default_value": false
+        },
+        {
+          "key": "album.merge",
+          "type": "switch",
+          "title": "合并同专辑曲目",
+          "summary": "将同一张专辑的曲目合并为单张封面卡片，可点击展开专辑曲目面板",
+          "default_value": true
+        },
+        {
+          "key": "scroll.vertical_only",
+          "type": "switch",
+          "title": "拼贴墙仅纵向滑动",
+          "summary": "关闭时拼贴墙可上下左右自由平移；开启后只保留纵向滚动并改为单列",
+          "default_value": false
+        }
+      ]
+    },
+    {
+      "title": "外观与交互",
+      "config": "config.json",
+      "preferences": [
+        {
+          "key": "card.stack_edges",
+          "type": "switch",
+          "title": "专辑叠页边",
+          "summary": "参照 Folia Bravais，为合并后的多曲目专辑绘制错开的唱片叠页边",
+          "default_value": true
+        },
+        {
+          "key": "card.corner_radius",
+          "type": "seekbar",
+          "title": "卡片圆角",
+          "summary": "0 为直角，最大 32；数值越大封面四角越圆",
+          "default_value": 0.0,
+          "min": 0.0,
+          "max": 32.0
+        },
+        {
+          "key": "wall.show_toolbar",
+          "type": "switch",
+          "title": "显示墙面悬浮工具栏",
+          "summary": "在墙面顶部显示视图切换、合并专辑、搜索、排序与当前播放定位条",
+          "default_value": true
+        }
+      ]
+    }
+  ]
+}
