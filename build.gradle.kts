@@ -10,7 +10,7 @@ plugins {
 }
 
 group = "dev.spw"
-version = "1.1.1"
+version = "1.1.2"
 
 java {
     sourceCompatibility = JavaVersion.VERSION_25

@@ -59,8 +59,8 @@ internal fun AlbumSeamPanel(
     bottomInset: Dp = 0.dp,
     modifier: Modifier = Modifier
 ) {
-    val panelBg = if (darkTheme) Color(0xF5181715) else Color(0xF5F7F4EE)
-    val headerBg = if (darkTheme) Color(0xFF22201D) else Color(0xFFEBE6DC)
+    val panelBg = if (darkTheme) Color(0xCC181715) else Color(0xD4F7F4EE)
+    val headerBg = if (darkTheme) Color(0xD922201D) else Color(0xDFEBE6DC)
     val border = if (darkTheme) Color(0x28FFFFFF) else Color(0x22000000)
     val ink = if (darkTheme) Color(0xFFF5F2EC) else Color(0xFF1A1816)
     val subInk = if (darkTheme) Color(0x9EF5F2EC) else Color(0x9E1A1816)

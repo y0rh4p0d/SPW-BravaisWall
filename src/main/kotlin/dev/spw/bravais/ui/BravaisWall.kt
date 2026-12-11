@@ -102,10 +102,17 @@ private const val TileDimAlpha = 0.36f
  */
 @Composable
 fun BravaisWall(controller: BravaisController, darkTheme: Boolean) {
-    val background = if (darkTheme) Color(0xFF11100F) else Color(0xFFF4F2EE)
     val items = controller.items
     val selectedAlbum = controller.selectedAlbum
     val fullscreen = controller.fullscreen
+    // Docked mode keeps the root transparent so SPW's native Windows Acrylic / Mica / theme
+    // backdrop shines cleanly behind the collage wall and iOS 8 Coverflow. Fullscreen uses a
+    // subtle translucent backdrop so underlying SPW Acrylic remains softly visible.
+    val background = when {
+        !fullscreen -> Color.Transparent
+        darkTheme -> Color(0xDC11100F)
+        else -> Color(0xDCF4F2EE)
+    }
     val toolbarTopInset = if (controller.showToolbar) 58.dp else 10.dp
     // Normal mode keeps controls clear of SPW's frosted bottom mini-player;
     // Fullscreen mode runs pure edge-to-edge without any bottom dock.
